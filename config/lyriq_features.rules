@@ -6,5 +6,5 @@
 # Edge 40 のパネルは 144Hz 対応
 integer-array fpsList        144,120,90,60
 
-# Edge 40 は光学式の画面内指紋だが、Xiaomi の FOD HAL が無いため Xiaomi 独自の FOD 演出は無効化
-bool          support_fod    false
+# support_fod は Xiaomi 17T (chagall.xml) には存在しないキーだったため設定しない。
+# 画面内指紋の位置などはプロパティ (config/lyriq_props.prop) で設定する。
