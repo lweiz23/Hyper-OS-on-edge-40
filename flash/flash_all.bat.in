@@ -8,7 +8,7 @@ echo  HyperOS port flasher (@CODENAME@)
 echo  Port source: @PORT_INFO@
 echo ============================================================
 echo.
-echo  * ALL DATA ON THE PHONE WILL BE ERASED.
+echo  * Data is erased unless you answer "no" to the wipe question at the end.
 echo  * Connect the phone in bootloader (fastboot) mode.
 echo    (Power + Volume Down)
 echo.
@@ -35,7 +35,7 @@ if errorlevel 1 (
   goto :fail
 )
 
-set /p "OK=Start flashing? ALL DATA WILL BE ERASED. Type yes to continue: "
+set /p "OK=Start flashing? Type yes to continue: "
 if /i not "!OK!"=="yes" goto :cancel
 
 rem Boot images and vbmeta must be flashed from the bootloader, not fastbootd
@@ -75,8 +75,16 @@ for %%p in (@LOGICAL@) do (
   call "%FB%" flash %%p "images\%%p.img" || goto :fail
 )
 
-echo [4/4] Wiping data and rebooting
-call "%FB%" -w || goto :fail
+echo [4/4] Data wipe
+echo   Wiping is REQUIRED on the first install, when changing the HyperOS version,
+echo   or if the phone does not boot. You can skip it when re-flashing the same
+echo   HyperOS version with only config changes.
+set /p "WIPE=Wipe data now? (yes/no): "
+if /i "!WIPE!"=="no" (
+  echo   Keeping data.
+) else (
+  call "%FB%" -w || goto :fail
+)
 call "%FB%" reboot
 
 echo.
