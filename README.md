@@ -119,6 +119,11 @@ cp -r out/<日付> /mnt/c/Users/<ユーザー名>/Desktop/hyperos-lyriq
    - **SELinux のマッピング不足** → `port.sh` の警告を確認。ベースの純正ファームを最新にする / ポート元を変える
    - **super の容量不足** → `debloat.list` でアプリを削る
    - **ブートループ** → `adb logcat` で落ちているプロセスを特定
+   - **ホームがセーフモードになる / ジェスチャーナビで落ちる** → `ro.miui.product.home=com.miui.home`
+     (config/lyriq_props.prop に設定済み) が無いと `MiuiHomeLauncherResOverlay` が無効になり、
+     「最近使ったアプリ」の担当 (config_recentsComponentName) が未設定になる。
+     `port.sh` の「条件付きオーバーレイの確認」で無効になるオーバーレイを確認できる
+   - 自作の framework オーバーレイ (`BUILD_ANDROID_OVERLAY=1`) を入れたビルドは起動しなかったため既定で無効
 
 ## 既知の制限
 
