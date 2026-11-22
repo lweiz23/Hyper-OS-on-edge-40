@@ -5,3 +5,16 @@
 # HyperOS のホーム。product/overlay/MiuiHomeLauncherResOverlay.apk などは
 # この値のときだけ有効になる (本来は Xiaomi の vendor 側で設定されている)
 ro.miui.product.home=com.miui.home
+
+# --- 画面内指紋 (FOD) ---------------------------------------
+# HyperOS はこれらで「画面内指紋あり」と判断し、指紋メニューやアイコンを出す。
+# 本来は Xiaomi の vendor で設定される (Xiaomi 17T: 525,2397 / 217,217)。
+# Edge 40 の値は SystemUI の UdfpsController が持つセンサー範囲
+#   udfpsBounds=Rect(449, 2073 - 631, 2255) (中心 540,2164) から算出:
+#   location.X_Y = 範囲の左上 / size = 幅,高さ
+ro.hardware.fp.fod=true
+ro.hardware.fp.fod.location=low
+persist.vendor.sys.fp.fod.location.X_Y=449,2073
+persist.vendor.sys.fp.fod.size.width_height=182,182
+# 17T にある touch.ctl.version / tddi / expolevel などは Xiaomi のタッチ HAL や
+# 17T のセンサー固有の値なので設定しない
