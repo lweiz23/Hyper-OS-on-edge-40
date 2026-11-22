@@ -25,6 +25,8 @@ warn() { printf '\033[1;33m警告: %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31mエラー: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [[ $# -ge 2 ]] || { sed -n '2,17p' "$0"; exit 2; }
+[[ -e "$1" ]] || die "純正ファームが見つかりません: $1 (ls で場所を確認し、正しいパスを指定してください)"
+[[ -e "$2" ]] || die "HyperOS ROM が見つかりません: $2 (ls で場所を確認し、正しいパスを指定してください)"
 BASE_SRC="$(realpath "$1")"
 PORT_SRC="$(realpath "$2")"
 CONFIG="${3:-config/lyriq.conf}"
@@ -40,9 +42,19 @@ for t in fsck.erofs mkfs.erofs dump.erofs payload-dumper-go simg2img python3 jq 
 done
 fsck.erofs --help 2>&1 | grep -q -- '--\[no-\]xattrs' || die "erofs-utils が古いです (1.9 以降が必要)。scripts/setup_wsl.sh で導入した bin/ を使ってください"
 
+[[ -f "$ROOT/scripts/port.sh" && -f "$ROOT/tools/lpunpack.py" && -f "$ROOT/flash/flash_all.bat.in" ]] \
+  || die "リポジトリのフォルダ構成が不完全です: $ROOT"
+
 WORK="$ROOT/work"
 OUT="$ROOT/out/$(date +%Y%m%d-%H%M)"
+MARKER=".hyperos-port-work"
+# 自分が作った作業フォルダ以外は絶対に消さない
+if [[ -e "$WORK" && ! -f "$WORK/$MARKER" ]]; then
+  die "$WORK は port.sh が作ったものではないので削除しません。リポジトリ専用のフォルダで実行してください"
+fi
 rm -rf "$WORK"
+mkdir -p "$WORK"
+touch "$WORK/$MARKER"
 mkdir -p "$WORK"/{base_fw,base_img,port_src,port_img,fs} "$OUT/images"
 
 # ------------------------------------------------------------
