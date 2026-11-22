@@ -62,6 +62,19 @@ mkdir -p "$WORK"/{base_fw,base_img,port_src,port_img,fs} "$OUT/images"
 # ------------------------------------------------------------
 is_sparse() { [[ "$(od -An -tx4 -N4 "$1" | tr -d ' ')" == "ed26ff3a" ]]; }
 is_erofs()  { [[ "$(od -An -tx4 -j1024 -N4 "$1" | tr -d ' ')" == "e0f5e1e2" ]]; }
+is_ext4()   { [[ "$(od -An -tx2 -j1080 -N2 "$1" | tr -d ' ')" == "ef53" ]]; }
+
+# イメージ内の 1 ファイルを標準出力へ (EROFS / ext4 両対応、展開不要)
+# $1 = イメージ, $2 = イメージ内の絶対パス
+img_cat() {
+  if is_erofs "$1"; then
+    dump.erofs --cat --path="$2" "$1" 2>/dev/null
+  elif is_ext4 "$1"; then
+    debugfs -R "cat $2" "$1" 2>/dev/null
+  else
+    return 1
+  fi
+}
 
 to_raw() {  # $1 = sparse/raw イメージ, $2 = 出力 raw
   if is_sparse "$1"; then simg2img "$1" "$2"; rm -f "$1"; else mv "$1" "$2"; fi
@@ -146,7 +159,7 @@ grep -q vbmeta "$FIRMWARE_BAT" || warn "vbmeta の書き込み手順が見つか
 
 # 純正の端末か簡易確認
 if [[ -f "$WORK/base_img/vendor.img" ]]; then
-  VENDOR_DEVICE="$(dump.erofs --cat --path=/build.prop "$WORK/base_img/vendor.img" 2>/dev/null \
+  VENDOR_DEVICE="$(img_cat "$WORK/base_img/vendor.img" /build.prop \
                    | grep -m1 '^ro.product.vendor.device=' | cut -d= -f2 || true)"
   info "vendor のデバイス名: ${VENDOR_DEVICE:-不明}"
   [[ -z "$VENDOR_DEVICE" || "$VENDOR_DEVICE" == "$TARGET_CODENAME"* ]] \
@@ -224,7 +237,7 @@ info "ポート元: $PORT_DEVICE / $PORT_VERSION / SDK $PORT_SDK"
 # 4. 互換性チェック
 # ------------------------------------------------------------
 log "4/7 互換性チェック"
-VENDOR_SEPOLICY="$(dump.erofs --cat --path=/etc/selinux/plat_sepolicy_vers.txt "$WORK/base_img/vendor.img" 2>/dev/null | tr -d '[:space:]' || true)"
+VENDOR_SEPOLICY="$({ img_cat "$WORK/base_img/vendor.img" /etc/selinux/plat_sepolicy_vers.txt || true; } | tr -d '[:space:]')"
 if [[ -n "$VENDOR_SEPOLICY" ]]; then
   if [[ -f "$WORK/fs/system/system/etc/selinux/mapping/$VENDOR_SEPOLICY.cil" ]]; then
     info "SELinux: vendor ($VENDOR_SEPOLICY) 用のマッピングが HyperOS の system にあります OK"
@@ -345,7 +358,7 @@ ALL_PROPS="$WORK/all_props.txt"
   cat "$FS/system/system/build.prop" "$FS/system_ext/etc/build.prop" "$FS/product/etc/build.prop" 2>/dev/null
   for bp in /build.prop /etc/build.prop; do
     for img in vendor odm; do
-      [[ -f "$WORK/base_img/$img.img" ]] && dump.erofs --cat --path="$bp" "$WORK/base_img/$img.img" 2>/dev/null
+      [[ -f "$WORK/base_img/$img.img" ]] && { img_cat "$WORK/base_img/$img.img" "$bp" || true; }
     done
   done
 } | grep -v '^#' | grep '=' > "$ALL_PROPS" || true
