@@ -38,6 +38,19 @@ if errorlevel 1 (
 set /p "OK=Start flashing? ALL DATA WILL BE ERASED. Type yes to continue: "
 if /i not "!OK!"=="yes" goto :cancel
 
+rem Boot images and vbmeta must be flashed from the bootloader, not fastbootd
+call :mode
+if /i "!USERSPACE!"=="yes" (
+  echo Device is in fastbootd. Rebooting to the bootloader...
+  call "%FB%" reboot bootloader || goto :fail
+  timeout /t 10 >nul
+  call :mode
+  if /i "!USERSPACE!"=="yes" (
+    echo [ERROR] Could not switch to the bootloader. Enter it with Power + Volume Down and run again.
+    goto :fail
+  )
+)
+
 echo.
 echo [1/4] Flashing boot images (same partitions as the stock flashfile.xml)
 echo [2/4] vbmeta is flashed with verification disabled
@@ -45,7 +58,12 @@ echo [2/4] vbmeta is flashed with verification disabled
 
 echo [3/4] Rebooting to fastbootd and flashing logical partitions
 call "%FB%" reboot fastboot || goto :fail
-timeout /t 5 >nul
+timeout /t 10 >nul
+call :mode
+if /i not "!USERSPACE!"=="yes" (
+  echo [ERROR] The device did not enter fastbootd. Logical partitions can only be flashed there.
+  goto :fail
+)
 rem Free space in super: remove slot B and snapshot (COW) partitions
 for %%p in (@LOGICAL@ mi_ext) do (
   call "%FB%" delete-logical-partition %%p_b >nul 2>&1
@@ -78,3 +96,9 @@ echo [FAILED] Flashing stopped. Check the messages above.
 echo   To go back to stock, use "Rescue" in Rescue and Smart Assistant.
 pause
 exit /b 1
+
+:mode
+rem Sets USERSPACE=yes in fastbootd, no/empty in the bootloader (waits for the device)
+set "USERSPACE="
+for /f "tokens=2" %%a in ('call "%FB%" getvar is-userspace 2^>^&1 ^| findstr /b "is-userspace:"') do set "USERSPACE=%%a"
+exit /b 0
