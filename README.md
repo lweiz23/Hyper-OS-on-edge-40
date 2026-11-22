@@ -28,6 +28,9 @@ Xiaomi の HyperOS を **Motorola Edge 40 (コードネーム `lyriq`)** に移�
 | ポート元の端末 | **MediaTek Dimensity 搭載の Xiaomi 機**<br>例: Dimensity 8400-Ultra 機 (POCO X7 Pro / Redmi Turbo 4)、Dimensity 8300-Ultra 機 (Xiaomi 14T / POCO X6 Pro) | Edge 40 と同じ MediaTek 系なので、GPU ドライバやメディア周りの相性が良い |
 | ツール | erofs-utils / payload-dumper-go の最新リリース | `setup_wsl.sh` が自動で最新版を取得 |
 
+このリポジトリでは **ポート元に Xiaomi 17T の HyperOS ROM** を使う前提で進めます
+(リカバリ ROM `.zip` / fastboot ROM `.tgz` のどちらでも可)。
+
 ポート元のバージョンを上げたいときは、新しい ROM をダウンロードして `port.sh` を実行し直すだけです。
 
 `port.sh` は、HyperOS の system に「Edge 40 の vendor の SELinux バージョン用のマッピング」が含まれているかを自動でチェックします。
