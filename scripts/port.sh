@@ -299,6 +299,29 @@ python3 tools/props.py "$PRODUCT_PROP" set "ro.sf.lcd_density=$TARGET_DENSITY" "
 if [[ "${DEBUG_ADB:-0}" == 1 ]]; then
   warn "DEBUG_ADB=1: 認証なし ADB を有効化しています (普段使いでは 0 にして作り直してください)"
   python3 tools/props.py "$PRODUCT_PROP" set ro.adb.secure=0 persist.sys.usb.config=mtp,adb ro.debuggable=1
+  # データ消去後は USB デバッグが初期値 (オフ) に戻され、セットアップ中に adb が使えないため、
+  # 起動のたびに adb を有効にする init スクリプトを入れる
+  DBG_RC_DIR="$FS/system_ext/etc/init"
+  DBG_RC="$DBG_RC_DIR/lyriq-debug-adb.rc"
+  mkdir -p "$DBG_RC_DIR"
+  cat > "$DBG_RC" <<'RC'
+# HyperOS port (DEBUG_ADB=1): force USB debugging on, even before setup is complete
+on boot
+    setprop persist.sys.usb.config mtp,adb
+
+on property:sys.boot_completed=1
+    setprop persist.sys.usb.config mtp,adb
+    setprop sys.usb.config mtp,adb
+    start adbd
+
+on property:sys.usb.config=mtp && property:sys.boot_completed=1
+    setprop sys.usb.config mtp,adb
+RC
+  chown 0:0 "$DBG_RC"; chmod 0644 "$DBG_RC"
+  if [[ $XATTR_OK -eq 1 ]]; then
+    CTX="$(getfattr --only-values -n security.selinux "$DBG_RC_DIR" 2>/dev/null | tr -d '\0')"
+    setfattr -n security.selinux -v "${CTX:-u:object_r:system_file:s0}" "$DBG_RC"
+  fi
 fi
 info "product/etc/build.prop を更新"
 
