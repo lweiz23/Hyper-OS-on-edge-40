@@ -259,10 +259,24 @@ if [[ -f "$DEBLOAT_LIST" ]]; then
   while read -r path; do
     path="${path%%#*}"; path="$(echo "$path" | xargs)"
     [[ -z "$path" ]] && continue
-    [[ "$path" != *..* ]] || { warn "debloat: .. を含むパスは無視: $path"; continue; }
-    if [[ -e "$FS/$path" ]]; then rm -rf "${FS:?}/$path"; info "削除: $path"; fi
+    [[ "$path" != *..* && "$path" != /* ]] || { warn "debloat: 不正なパスは無視: $path"; continue; }
+    # * などのワイルドカードを展開 (一致しなければ何もしない)
+    shopt -s nullglob
+    matches=("$FS"/$path)
+    shopt -u nullglob
+    for m in "${matches[@]}"; do
+      [[ -e "$m" ]] || continue
+      size="$(du -sm "$m" | cut -f1)"
+      rm -rf "$m"
+      info "削除: ${m#"$FS"/} (${size} MiB)"
+    done
   done < "$DEBLOAT_LIST"
 fi
+info "サイズの大きいアプリ (容量が足りないときは debloat.list に追加):"
+find "$FS/product" "$FS/system_ext" "$FS/system/system" -mindepth 2 -maxdepth 2 -type d \
+     \( -path '*/app/*' -o -path '*/priv-app/*' -o -path '*/data-app/*' \) -print0 2>/dev/null \
+  | xargs -0 -r du -sm | sort -rn | head -20 \
+  | while read -r mb dir; do printf '      %5d MiB  %s\n' "$mb" "${dir#"$FS"/}"; done
 
 # 5-3 build.prop
 PRODUCT_PROP="$FS/product/etc/build.prop"
@@ -320,13 +334,24 @@ LOGICAL="${LOGICAL% }"
 
 # super の空き容量チェック (A スロットのグループ上限と比較)
 TOTAL=0
-for p in $LOGICAL; do TOTAL=$((TOTAL + $(stat -c %s "$OUT/images/$p.img"))); done
+for p in $LOGICAL; do
+  sz=$(stat -c %s "$OUT/images/$p.img")
+  TOTAL=$((TOTAL + sz))
+  info "$(printf '%-12s %6d MiB' "$p" $((sz / 1048576)))"
+done
 GROUP="$(jq -r '.partitions[] | select(.name=="vendor_a" or .name=="vendor") | .group' "$SUPER_INFO" | head -1)"
 GROUP_MAX="$(jq -r --arg g "$GROUP" '.groups[] | select(.name==$g) | .maximum_size' "$SUPER_INFO")"
-info "論理パーティション合計: $((TOTAL / 1048576)) MiB / グループ $GROUP 上限: $((GROUP_MAX / 1048576)) MiB"
 GROUP_MAX="${GROUP_MAX:-0}"
-if [[ "$GROUP_MAX" -gt 0 && "$TOTAL" -gt "$GROUP_MAX" ]]; then
-  warn "super の容量を超えています。config/debloat.list でアプリを削って容量を減らしてください"
+SUPER_SIZE="$(jq -r '.block_devices[0].size' "$SUPER_INFO")"
+SUPER_DATA_START="$(jq -r '.block_devices[0].first_logical_sector * 512' "$SUPER_INFO")"
+LIMIT=$((SUPER_SIZE - SUPER_DATA_START))
+LIMIT_NAME="super 全体"
+if [[ "$GROUP_MAX" -gt 0 && "$GROUP_MAX" -lt "$LIMIT" ]]; then LIMIT="$GROUP_MAX"; LIMIT_NAME="グループ $GROUP の上限"; fi
+info "合計: $((TOTAL / 1048576)) MiB / ${LIMIT_NAME}: $((LIMIT / 1048576)) MiB (super: $((SUPER_SIZE / 1048576)) MiB)"
+jq -r '.groups[] | "    グループ \(.name): 上限 \(.maximum_size / 1048576 | floor) MiB"' "$SUPER_INFO"
+if [[ "$TOTAL" -gt "$LIMIT" ]]; then
+  warn "super に $(((TOTAL - LIMIT) / 1048576)) MiB 入りきりません。このままでは書き込みに失敗します"
+  warn "  config/debloat.list で削除するアプリを増やしてから作り直してください"
 fi
 
 sed -e "s|@LOGICAL@|$LOGICAL|" -e "s|@CODENAME@|$TARGET_CODENAME|" \

@@ -10,3 +10,7 @@ product/overlay/DevicesAndroidOverlay.apk
 # Xiaomi のアップデーター (誤アップデート防止)
 product/priv-app/Updater
 product/app/Updater
+
+# プリインストールのアプリ (ユーザーが後からアンインストールできる種類) を全部削除
+# super の容量不足対策。必要なアプリは後で Play ストア等から入れられます
+product/data-app/*
