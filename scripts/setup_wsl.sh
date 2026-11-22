@@ -30,6 +30,7 @@ sudo apt-get update
 sudo apt-get install -y \
   git curl wget unzip zip p7zip-full zstd lz4 brotli xz-utils python3 \
   android-sdk-libsparse-utils attr rsync file jq \
+  aapt apksigner zipalign default-jre-headless android-sdk-platform-23 \
   build-essential autoconf automake libtool pkg-config \
   liblz4-dev liblzma-dev zlib1g-dev uuid-dev libzstd-dev libdeflate-dev libselinux1-dev
 
@@ -66,6 +67,16 @@ URL="https://github.com/ssut/payload-dumper-go/releases/download/${PAYLOAD_DUMPE
 curl -fL --retry 3 -o "$BUILD/pdg.tar.gz" "$URL"
 tar -xzf "$BUILD/pdg.tar.gz" -C "$BUILD" payload-dumper-go
 install -m 755 "$BUILD/payload-dumper-go" "$BIN/payload-dumper-go"
+
+echo "==> オーバーレイ署名用の鍵"
+mkdir -p "$ROOT/keys"
+if [[ ! -f "$ROOT/keys/overlay.jks" ]]; then
+  keytool -genkeypair -noprompt -keystore "$ROOT/keys/overlay.jks" -storepass android -keypass android \
+    -alias overlay -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HyperOS port overlay" >/dev/null 2>&1
+  echo "    keys/overlay.jks を作成"
+else
+  echo "    既存の keys/overlay.jks を使用"
+fi
 
 echo "==> 動作確認"
 "$BIN/mkfs.erofs" --version 2>&1 | head -1 || true

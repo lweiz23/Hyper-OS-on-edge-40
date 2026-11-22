@@ -85,6 +85,7 @@ cp /mnt/c/Users/<ユーザー名>/Downloads/<HyperOS ROM>.zip input/
 | `lyriq_features.rules` | HyperOS の device_features (リフレッシュレート等) の書き換え |
 | `lyriq_props.prop` | build.prop に追加するプロパティ |
 | `debloat.list` | 削除するアプリ (動かない Xiaomi カメラなど) |
+| `overlay_android/res/values/config.xml` | Android 本体の設定の上書き (自動で静的オーバーレイ APK になる)。HyperOS のホームを「最近使ったアプリ」の担当にする設定など |
 
 初回は `lyriq.conf` の `DEBUG_ADB=1` にしておくと、起動しなかったときにログを取れます
 (**普段使いでは必ず 0 に戻して作り直してください**。認証なしで ADB が使える状態になります)。

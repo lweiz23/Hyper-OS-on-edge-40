@@ -37,7 +37,7 @@ CONFIG="${3:-config/lyriq.conf}"
 # shellcheck source=../config/lyriq.conf
 source "$CONFIG"
 
-for t in fsck.erofs mkfs.erofs dump.erofs payload-dumper-go simg2img python3 jq zstd rsync; do
+for t in fsck.erofs mkfs.erofs dump.erofs payload-dumper-go simg2img python3 jq zstd rsync aapt zipalign apksigner keytool; do
   command -v "$t" >/dev/null || die "$t が見つかりません。先に bash scripts/setup_wsl.sh を実行してください"
 done
 fsck.erofs --help 2>&1 | grep -q -- '--\[no-\]xattrs' || die "erofs-utils が古いです (1.9 以降が必要)。scripts/setup_wsl.sh で導入した bin/ を使ってください"
@@ -298,6 +298,43 @@ elif [[ -f "$FEATURES_RULES" ]]; then
     info "device_features: $(basename "$x")"
     python3 tools/features.py "$x" "$FEATURES_RULES"
   done
+fi
+
+# 5-5 Android 本体 (framework-res) の設定を上書きするオーバーレイ
+#     ポート元の端末固有オーバーレイを消した代わりに、必要な値だけを入れる
+OVERLAY_RES="${OVERLAY_ANDROID_RES:-config/overlay_android/res}"
+if [[ -d "$OVERLAY_RES" ]]; then
+  OV_PKG="org.lyriqport.overlay.android"
+  OV_DIR="$FS/product/overlay"
+  OV_APK="$OV_DIR/LyriqPortAndroidOverlay.apk"
+  KS="$ROOT/keys/overlay.jks"
+  if [[ ! -f "$KS" ]]; then
+    mkdir -p "$ROOT/keys"
+    keytool -genkeypair -noprompt -keystore "$KS" -storepass android -keypass android -alias overlay \
+      -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HyperOS port overlay" >/dev/null 2>&1
+  fi
+  mkdir -p "$OV_DIR/config"
+  tools/build_overlay.sh "$OVERLAY_RES" "$OV_PKG" android "$OV_APK" "$KS" >/dev/null 2>&1 \
+    || die "オーバーレイの作成に失敗しました (tools/build_overlay.sh を直接実行するとエラー内容が見られます)"
+  chown 0:0 "$OV_APK"; chmod 0644 "$OV_APK"
+
+  # isStatic の代わりに overlay/config/config.xml で「常に有効・変更不可」にする
+  CFG="$OV_DIR/config/config.xml"
+  ENTRY="    <overlay package=\"$OV_PKG\" enabled=\"true\" mutable=\"false\" />"
+  if [[ -f "$CFG" ]]; then
+    grep -q "$OV_PKG" "$CFG" || sed -i "s#</config>#$ENTRY\n</config>#" "$CFG"
+  else
+    printf '<?xml version="1.0" encoding="utf-8"?>\n<config>\n%s\n</config>\n' "$ENTRY" > "$CFG"
+  fi
+  chown -R 0:0 "$OV_DIR/config"; chmod 0755 "$OV_DIR/config"; chmod 0644 "$CFG"
+
+  # 新しく作ったファイルにも product の SELinux ラベルを付ける
+  if [[ $XATTR_OK -eq 1 ]]; then
+    CTX="$(getfattr --only-values -n security.selinux "$OV_DIR" 2>/dev/null | tr -d '\0')"
+    [[ -n "$CTX" ]] || CTX="u:object_r:system_file:s0"
+    for f in "$OV_APK" "$OV_DIR/config" "$CFG"; do setfattr -n security.selinux -v "$CTX" "$f"; done
+  fi
+  info "オーバーレイ: LyriqPortAndroidOverlay.apk ($OVERLAY_RES の値を適用)"
 fi
 
 # ------------------------------------------------------------
