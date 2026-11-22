@@ -316,7 +316,7 @@ fi
 # 5-5 Android 本体 (framework-res) の設定を上書きするオーバーレイ
 #     ポート元の端末固有オーバーレイを消した代わりに、必要な値だけを入れる
 OVERLAY_RES="${OVERLAY_ANDROID_RES:-config/overlay_android/res}"
-if [[ -d "$OVERLAY_RES" ]]; then
+if [[ "${BUILD_ANDROID_OVERLAY:-0}" == 1 && -d "$OVERLAY_RES" ]]; then
   OV_PKG="org.lyriqport.overlay.android"
   OV_DIR="$FS/product/overlay"
   OV_APK="$OV_DIR/LyriqPortAndroidOverlay.apk"
