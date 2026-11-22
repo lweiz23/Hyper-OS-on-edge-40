@@ -36,6 +36,13 @@ CONFIG="${3:-config/lyriq.conf}"
 [[ -f "$CONFIG" ]] || die "設定ファイルがありません: $CONFIG"
 # shellcheck source=../config/lyriq.conf
 source "$CONFIG"
+# 自分用の上書き設定 (git の管理外。git pull とぶつからない)
+#   例: echo 'DEBUG_ADB=1' > config/local.conf
+if [[ -f config/local.conf ]]; then
+  # shellcheck disable=SC1091
+  source config/local.conf
+  echo "    config/local.conf の設定を適用"
+fi
 
 for t in fsck.erofs mkfs.erofs dump.erofs payload-dumper-go simg2img python3 jq zstd rsync aapt zipalign apksigner keytool; do
   command -v "$t" >/dev/null || die "$t が見つかりません。先に bash scripts/setup_wsl.sh を実行してください"
