@@ -337,6 +337,34 @@ if [[ -d "$OVERLAY_RES" ]]; then
   info "オーバーレイ: LyriqPortAndroidOverlay.apk ($OVERLAY_RES の値を適用)"
 fi
 
+# 5-6 条件付きオーバーレイの確認
+#     requiredSystemPropertyName/Value が付いたオーバーレイは、その値のプロパティが無いと無効になる
+info "条件付きオーバーレイの確認"
+ALL_PROPS="$WORK/all_props.txt"
+{
+  cat "$FS/system/system/build.prop" "$FS/system_ext/etc/build.prop" "$FS/product/etc/build.prop" 2>/dev/null
+  for bp in /build.prop /etc/build.prop; do
+    for img in vendor odm; do
+      [[ -f "$WORK/base_img/$img.img" ]] && dump.erofs --cat --path="$bp" "$WORK/base_img/$img.img" 2>/dev/null
+    done
+  done
+} | grep -v '^#' | grep '=' > "$ALL_PROPS" || true
+prop_value() { grep "^$1=" "$ALL_PROPS" | tail -1 | cut -d= -f2-; }
+MISSING_OV=0
+while IFS= read -r -d '' apk; do
+  tree="$(aapt dump xmltree "$apk" AndroidManifest.xml 2>/dev/null | awk '/E: overlay/{f=1; next} f && /E: /{f=0} f')"
+  name="$(grep -o 'requiredSystemPropertyName([^)]*)="[^"]*"' <<<"$tree" | sed 's/.*="\(.*\)"/\1/' || true)"
+  [[ -n "$name" ]] || continue
+  want="$(grep -o 'requiredSystemPropertyValue([^)]*)="[^"]*"' <<<"$tree" | sed 's/.*="\(.*\)"/\1/' || true)"
+  have="$(prop_value "$name")"
+  if [[ "$have" != "$want" ]]; then
+    MISSING_OV=1
+    info "  無効になる: ${apk#"$FS"/}  (必要: $name=$want / 現在: ${have:-未設定})"
+  fi
+done < <(find "$FS/product" "$FS/system_ext" "$FS/system/system" -path '*overlay*' -name '*.apk' -print0 2>/dev/null)
+[[ $MISSING_OV -eq 1 ]] && info "  必要なものは config/lyriq_props.prop にプロパティを追加すると有効になります" \
+  || info "  すべて条件を満たしています"
+
 # ------------------------------------------------------------
 # 6. EROFS イメージを作り直す
 # ------------------------------------------------------------

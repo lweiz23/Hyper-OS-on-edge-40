@@ -1,3 +1,7 @@
 # product/etc/build.prop に追加/上書きするプロパティ (KEY=VALUE)
 # ro.sf.lcd_density は port.sh が TARGET_DENSITY から自動で設定します。
 # 動作確認しながら必要なものを足していきます。
+
+# HyperOS のホーム。product/overlay/MiuiHomeLauncherResOverlay.apk などは
+# この値のときだけ有効になる (本来は Xiaomi の vendor 側で設定されている)
+ro.miui.product.home=com.miui.home
