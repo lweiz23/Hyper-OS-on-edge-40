@@ -349,10 +349,11 @@ ALL_PROPS="$WORK/all_props.txt"
     done
   done
 } | grep -v '^#' | grep '=' > "$ALL_PROPS" || true
-prop_value() { grep "^$1=" "$ALL_PROPS" | tail -1 | cut -d= -f2-; }
+prop_value() { { grep -F "$1=" "$ALL_PROPS" || true; } | awk -v k="$1" 'index($0, k "=") == 1' | tail -1 | cut -d= -f2-; }
 MISSING_OV=0
 while IFS= read -r -d '' apk; do
-  tree="$(aapt dump xmltree "$apk" AndroidManifest.xml 2>/dev/null | awk '/E: overlay/{f=1; next} f && /E: /{f=0} f')"
+  # 読めない APK があっても止まらない (古い aapt が新しい形式に未対応の場合など)
+  tree="$( { aapt dump xmltree "$apk" AndroidManifest.xml 2>/dev/null || true; } | awk '/E: overlay/{f=1; next} f && /E: /{f=0} f')"
   name="$(grep -o 'requiredSystemPropertyName([^)]*)="[^"]*"' <<<"$tree" | sed 's/.*="\(.*\)"/\1/' || true)"
   [[ -n "$name" ]] || continue
   want="$(grep -o 'requiredSystemPropertyValue([^)]*)="[^"]*"' <<<"$tree" | sed 's/.*="\(.*\)"/\1/' || true)"
