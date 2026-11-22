@@ -1,0 +1,9 @@
+bin/
+.build/
+work/
+out/
+input/
+__pycache__/
+*.img
+*.zip
+*.tgz

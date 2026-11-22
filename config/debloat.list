@@ -1,0 +1,12 @@
+# 削除するパス (展開ディレクトリからの相対パス)。存在しなければ無視されます。
+# 例: product/app/XXX
+
+# Xiaomi 純正カメラは Moto の カメラ HAL で動かないので削除 (GCam などを後で入れる)
+product/priv-app/MiuiCamera
+product/app/MiuiCamera
+# ポート元の端末固有オーバーレイ (角丸・ノッチ・輝度カーブ) は Edge 40 の vendor 側を使う
+product/overlay/DevicesOverlay.apk
+product/overlay/DevicesAndroidOverlay.apk
+# Xiaomi のアップデーター (誤アップデート防止)
+product/priv-app/Updater
+product/app/Updater

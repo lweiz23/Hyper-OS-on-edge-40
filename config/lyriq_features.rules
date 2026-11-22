@@ -1,0 +1,10 @@
+# product/etc/device_features/<ポート元コードネーム>.xml に適用するルール
+# 書式は tools/features.py を参照。
+# キー名はポート元 ROM ごとに違うことがあります。port.sh 実行時、XML に無いキーは
+# 「警告: 元の XML に無いキー」と表示されるので、展開された XML を見て調整してください。
+
+# Edge 40 のパネルは 144Hz 対応
+integer-array fpsList        144,120,90,60
+
+# Edge 40 は光学式の画面内指紋だが、Xiaomi の FOD HAL が無いため Xiaomi 独自の FOD 演出は無効化
+bool          support_fod    false

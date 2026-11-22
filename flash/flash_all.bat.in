@@ -1,0 +1,91 @@
+@echo off
+setlocal EnableDelayedExpansion
+cd /d "%~dp0"
+title HyperOS port for @CODENAME@
+
+echo ============================================================
+echo  HyperOS port flasher (@CODENAME@)
+echo  Port source: @PORT_INFO@
+echo ============================================================
+echo.
+echo  * ALL DATA ON THE PHONE WILL BE ERASED.
+echo  * Connect the phone in bootloader (fastboot) mode.
+echo    (Power + Volume Down)
+echo.
+
+set "FB=fastboot"
+if exist "%~dp0platform-tools\fastboot.exe" set "FB=%~dp0platform-tools\fastboot.exe"
+call "%FB%" --version >nul 2>&1
+if errorlevel 1 (
+  echo [ERROR] fastboot not found.
+  echo   Put Android SDK Platform-Tools in this folder as "platform-tools".
+  goto :fail
+)
+
+set "PRODUCT="
+for /f "tokens=2" %%a in ('call "%FB%" getvar product 2^>^&1 ^| findstr /b "product:"') do set "PRODUCT=%%a"
+if not defined PRODUCT (
+  echo [ERROR] No device found. Check fastboot mode and the Motorola USB driver.
+  goto :fail
+)
+echo Device: !PRODUCT!
+echo !PRODUCT! | findstr /i /b "@CODENAME@" >nul
+if errorlevel 1 (
+  echo [ERROR] This build is for @CODENAME@ only.
+  goto :fail
+)
+
+set /p "OK=Start flashing? ALL DATA WILL BE ERASED. Type yes to continue: "
+if /i not "!OK!"=="yes" goto :cancel
+
+echo.
+echo [1/4] Flashing boot images
+for %%p in (boot init_boot vendor_boot dtbo) do (
+  if exist "images\%%p.img" (
+    call "%FB%" flash %%p "images\%%p.img" || goto :fail
+  )
+)
+
+echo [2/4] Flashing vbmeta with verification disabled
+if exist "images\vbmeta.img" (
+  call "%FB%" --disable-verity --disable-verification flash vbmeta "images\vbmeta.img" || goto :fail
+)
+if exist "images\vbmeta_system.img" (
+  call "%FB%" --disable-verity --disable-verification flash vbmeta_system "images\vbmeta_system.img" || goto :fail
+)
+
+echo [3/4] Rebooting to fastbootd and flashing logical partitions
+call "%FB%" reboot fastboot || goto :fail
+timeout /t 5 >nul
+rem Free space in super: remove slot B and snapshot (COW) partitions
+for %%p in (@LOGICAL@ mi_ext) do (
+  call "%FB%" delete-logical-partition %%p_b >nul 2>&1
+  call "%FB%" delete-logical-partition %%p_a-cow >nul 2>&1
+  call "%FB%" delete-logical-partition %%p_b-cow >nul 2>&1
+)
+for %%p in (@LOGICAL@) do (
+  echo   - %%p
+  call "%FB%" flash %%p "images\%%p.img" || goto :fail
+)
+
+echo [4/4] Wiping data and rebooting
+call "%FB%" -w || goto :fail
+call "%FB%" reboot
+
+echo.
+echo Done. The first boot can take 5-15 minutes.
+echo If it stays on the logo for more than 20 minutes, see README (boot troubleshooting).
+pause
+exit /b 0
+
+:cancel
+echo Cancelled.
+pause
+exit /b 1
+
+:fail
+echo.
+echo [FAILED] Flashing stopped. Check the messages above.
+echo   To go back to stock, use "Rescue" in Rescue and Smart Assistant.
+pause
+exit /b 1

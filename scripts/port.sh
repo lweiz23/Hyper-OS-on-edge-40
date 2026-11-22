@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# ============================================================
+#  HyperOS -> Motorola Edge 40 (lyriq) 移植スクリプト
+#
+#  sudo bash scripts/port.sh <純正ファーム> <HyperOS ROM> [設定ファイル]
+#
+#  <純正ファーム> : Edge 40 の fastboot 用ファーム (.zip または展開済みフォルダ)
+#                   super.img_sparsechunk.* / boot.img / vbmeta.img などを含むもの
+#  <HyperOS ROM>  : Xiaomi 端末の HyperOS ROM
+#                   - リカバリ ROM (.zip, payload.bin 入り)
+#                   - fastboot ROM (.tgz, images/super.img(.zst) 入り)
+#                   - 展開済みフォルダ (system.img などが入ったもの)
+#  [設定ファイル] : 省略時 config/lyriq.conf
+#
+#  出力: out/<日付>/ (images/ と flash_all.bat)
+# ============================================================
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+export PATH="$ROOT/bin:$PATH"
+
+log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '\033[1;33m警告: %s\033[0m\n' "$*" >&2; }
+die()  { printf '\033[1;31mエラー: %s\033[0m\n' "$*" >&2; exit 1; }
+
+[[ $# -ge 2 ]] || { sed -n '2,17p' "$0"; exit 2; }
+BASE_SRC="$(realpath "$1")"
+PORT_SRC="$(realpath "$2")"
+CONFIG="${3:-config/lyriq.conf}"
+
+[[ $EUID -eq 0 ]] || die "root 権限が必要です (ファイルの所有者と SELinux ラベルを保つため)。sudo bash scripts/port.sh ... で実行してください"
+[[ "$ROOT" != /mnt/* ]] || die "Windows 側のドライブでは作業できません。WSL のホーム (~/) に clone してください"
+[[ -f "$CONFIG" ]] || die "設定ファイルがありません: $CONFIG"
+# shellcheck source=../config/lyriq.conf
+source "$CONFIG"
+
+for t in fsck.erofs mkfs.erofs dump.erofs payload-dumper-go simg2img python3 jq zstd rsync; do
+  command -v "$t" >/dev/null || die "$t が見つかりません。先に bash scripts/setup_wsl.sh を実行してください"
+done
+fsck.erofs --help 2>&1 | grep -q -- '--\[no-\]xattrs' || die "erofs-utils が古いです (1.9 以降が必要)。scripts/setup_wsl.sh で導入した bin/ を使ってください"
+
+WORK="$ROOT/work"
+OUT="$ROOT/out/$(date +%Y%m%d-%H%M)"
+rm -rf "$WORK"
+mkdir -p "$WORK"/{base_fw,base_img,port_src,port_img,fs} "$OUT/images"
+
+# ------------------------------------------------------------
+# 共通関数
+# ------------------------------------------------------------
+is_sparse() { [[ "$(od -An -tx4 -N4 "$1" | tr -d ' ')" == "ed26ff3a" ]]; }
+is_erofs()  { [[ "$(od -An -tx4 -j1024 -N4 "$1" | tr -d ' ')" == "e0f5e1e2" ]]; }
+
+to_raw() {  # $1 = sparse/raw イメージ, $2 = 出力 raw
+  if is_sparse "$1"; then simg2img "$1" "$2"; rm -f "$1"; else mv "$1" "$2"; fi
+}
+
+# super.img から指定パーティション (スロット付き/無しを自動判定) を取り出す
+# $1 = raw super.img, $2 = 出力先, 残り = パーティション名 (スロット無し)
+unpack_super() {
+  local super="$1" dest="$2"; shift 2
+  python3 tools/lpunpack.py "$super" --info > "$dest/super_info.json"
+  local p name
+  for p in "$@"; do
+    name=""
+    for cand in "${p}_a" "$p"; do
+      if jq -e --arg n "$cand" '.partitions[] | select(.name == $n and .size > 0)' "$dest/super_info.json" >/dev/null; then
+        name="$cand"; break
+      fi
+    done
+    if [[ -z "$name" ]]; then info "$p: super に無いのでスキップ"; continue; fi
+    python3 tools/lpunpack.py "$super" "$dest" -p "$name" >/dev/null
+    [[ "$name" == "$p" ]] || mv "$dest/$name.img" "$dest/$p.img"
+    info "$p ($name) を取り出しました"
+  done
+}
+
+# ------------------------------------------------------------
+# 1. 純正ファーム (ベース) の展開
+# ------------------------------------------------------------
+log "1/7 Edge 40 純正ファームを展開"
+if [[ -d "$BASE_SRC" ]]; then
+  FW="$BASE_SRC"
+else
+  unzip -q -o "$BASE_SRC" -d "$WORK/base_fw"
+  FW="$WORK/base_fw"
+  # zip の中にフォルダが 1 段ある場合
+  [[ -f "$FW/flashfile.xml" ]] || FW="$(dirname "$(find "$WORK/base_fw" -name flashfile.xml -print -quit)")"
+fi
+[[ -n "$FW" && -d "$FW" ]] || die "純正ファームの中身を見つけられません"
+
+mapfile -t CHUNKS < <(find "$FW" -maxdepth 1 -name 'super.img_sparsechunk.*' | sort -V)
+if [[ ${#CHUNKS[@]} -gt 0 ]]; then
+  info "super.img_sparsechunk x${#CHUNKS[@]} を結合"
+  simg2img "${CHUNKS[@]}" "$WORK/base_super.img"
+elif [[ -f "$FW/super.img" ]]; then
+  cp "$FW/super.img" "$WORK/base_super.tmp"; to_raw "$WORK/base_super.tmp" "$WORK/base_super.img"
+else
+  die "純正ファームに super.img / super.img_sparsechunk.* がありません"
+fi
+# shellcheck disable=SC2086
+unpack_super "$WORK/base_super.img" "$WORK/base_img" $BASE_PARTITIONS
+SUPER_INFO="$WORK/base_img/super_info.json"
+rm -f "$WORK/base_super.img"
+
+for img in $BASE_FIRMWARE_IMAGES; do
+  if [[ -f "$FW/$img.img" ]]; then cp "$FW/$img.img" "$OUT/images/"; info "$img.img をコピー"
+  else info "$img.img は純正ファームに無いのでスキップ"; fi
+done
+
+# 純正の端末か簡易確認
+if [[ -f "$WORK/base_img/vendor.img" ]]; then
+  VENDOR_DEVICE="$(dump.erofs --cat --path=/build.prop "$WORK/base_img/vendor.img" 2>/dev/null \
+                   | grep -m1 '^ro.product.vendor.device=' | cut -d= -f2 || true)"
+  info "vendor のデバイス名: ${VENDOR_DEVICE:-不明}"
+  [[ -z "$VENDOR_DEVICE" || "$VENDOR_DEVICE" == "$TARGET_CODENAME"* ]] \
+    || warn "vendor のデバイス名 ($VENDOR_DEVICE) が $TARGET_CODENAME と一致しません。別機種のファームではありませんか?"
+else
+  die "純正ファームから vendor を取り出せませんでした"
+fi
+
+# ------------------------------------------------------------
+# 2. HyperOS ROM (ポート元) の展開
+# ------------------------------------------------------------
+log "2/7 HyperOS ROM を展開"
+if [[ -d "$PORT_SRC" ]]; then
+  for p in $PORT_PARTITIONS; do
+    for cand in "$PORT_SRC/$p.img" "$PORT_SRC/images/$p.img"; do
+      [[ -f "$cand" ]] && { cp "$cand" "$WORK/port_img/$p.tmp"; to_raw "$WORK/port_img/$p.tmp" "$WORK/port_img/$p.img"; break; }
+    done
+  done
+elif unzip -l "$PORT_SRC" 2>/dev/null | grep -q ' payload.bin$'; then
+  info "リカバリ ROM (payload.bin) を検出"
+  unzip -q -o "$PORT_SRC" payload.bin META-INF/com/android/metadata -d "$WORK/port_src" 2>/dev/null || true
+  [[ -f "$WORK/port_src/payload.bin" ]] || die "payload.bin を取り出せませんでした"
+  AVAILABLE="$(payload-dumper-go -l "$WORK/port_src/payload.bin" 2>&1 || true)"
+  PORT_LIST=""
+  for p in $PORT_PARTITIONS; do
+    if grep -qE "(^|[^a-z_])${p}([^a-z_]|$)" <<<"$AVAILABLE"; then PORT_LIST+="${PORT_LIST:+,}$p"
+    else info "$p: payload.bin に無いのでスキップ"; fi
+  done
+  payload-dumper-go -c "$(nproc)" -p "$PORT_LIST" -o "$WORK/port_img" "$WORK/port_src/payload.bin" \
+    || die "payload.bin の展開に失敗しました"
+  rm -f "$WORK/port_src/payload.bin"
+elif [[ "$PORT_SRC" == *.tgz || "$PORT_SRC" == *.tar.gz || "$PORT_SRC" == *.tar ]]; then
+  info "fastboot ROM を検出"
+  tar -xf "$PORT_SRC" -C "$WORK/port_src" --wildcards '*images/super*' \
+    || die "fastboot ROM から images/super* を取り出せませんでした"
+  S="$(find "$WORK/port_src" -path '*/images/super*' -type f -print -quit)"
+  [[ -n "$S" ]] || die "fastboot ROM に images/super.img がありません"
+  if [[ "$S" == *.zst ]]; then zstd -d --rm -q "$S" -o "$WORK/port_src/super.tmp"; else mv "$S" "$WORK/port_src/super.tmp"; fi
+  to_raw "$WORK/port_src/super.tmp" "$WORK/port_src/super.img"
+  # shellcheck disable=SC2086
+  unpack_super "$WORK/port_src/super.img" "$WORK/port_img" $PORT_PARTITIONS
+  rm -f "$WORK/port_src/super.img"
+else
+  die "HyperOS ROM の形式が判別できません: $PORT_SRC"
+fi
+for p in system system_ext product; do
+  [[ -f "$WORK/port_img/$p.img" ]] || die "HyperOS ROM から $p.img を取り出せませんでした"
+done
+
+# ------------------------------------------------------------
+# 3. EROFS イメージを展開 (所有者・パーミッション・SELinux ラベル付き)
+# ------------------------------------------------------------
+log "3/7 HyperOS のパーティションを展開"
+XATTR_OK=1
+for p in $PORT_PARTITIONS; do
+  img="$WORK/port_img/$p.img"
+  [[ -f "$img" ]] || continue
+  is_erofs "$img" || die "$p.img が EROFS ではありません (ext4 等は未対応)"
+  info "$p"
+  fsck.erofs --extract="$WORK/fs/$p" --xattrs --preserve "$img" >/dev/null
+  rm -f "$img"
+done
+if ! getfattr -n security.selinux "$WORK/fs/system/system/bin/init" >/dev/null 2>&1; then
+  XATTR_OK=0
+  warn "SELinux ラベルが保存されていません。file_contexts から付け直します (ファイル capability は失われます)"
+fi
+
+PORT_DEVICE="$(python3 tools/props.py "$WORK/fs/product/etc/build.prop" get ro.product.product.device 2>/dev/null || echo '?')"
+PORT_VERSION="$(python3 tools/props.py "$WORK/fs/product/etc/build.prop" get ro.mi.os.version.incremental 2>/dev/null \
+  || python3 tools/props.py "$WORK/fs/system/system/build.prop" get ro.build.version.incremental 2>/dev/null || echo '?')"
+PORT_SDK="$(python3 tools/props.py "$WORK/fs/system/system/build.prop" get ro.build.version.sdk 2>/dev/null || echo '?')"
+info "ポート元: $PORT_DEVICE / $PORT_VERSION / SDK $PORT_SDK"
+
+# ------------------------------------------------------------
+# 4. 互換性チェック
+# ------------------------------------------------------------
+log "4/7 互換性チェック"
+VENDOR_SEPOLICY="$(dump.erofs --cat --path=/etc/selinux/plat_sepolicy_vers.txt "$WORK/base_img/vendor.img" 2>/dev/null | tr -d '[:space:]' || true)"
+if [[ -n "$VENDOR_SEPOLICY" ]]; then
+  if [[ -f "$WORK/fs/system/system/etc/selinux/mapping/$VENDOR_SEPOLICY.cil" ]]; then
+    info "SELinux: vendor ($VENDOR_SEPOLICY) 用のマッピングが HyperOS の system にあります OK"
+  else
+    warn "SELinux: HyperOS の system に vendor ($VENDOR_SEPOLICY) 用のマッピングがありません。起動しない可能性が高いです。"
+    warn "  Edge 40 を最新の純正 (Android 15) に上げたファームをベースにしてください。"
+    ls "$WORK/fs/system/system/etc/selinux/mapping/" | grep -E '^[0-9.]+\.cil$' | sed 's/^/    system 側の対応バージョン: /' >&2 || true
+  fi
+else
+  warn "vendor の SELinux バージョンを読み取れませんでした"
+fi
+
+# ------------------------------------------------------------
+# 5. 書き換え
+# ------------------------------------------------------------
+log "5/7 Edge 40 向けに書き換え"
+FS="$WORK/fs"
+
+# 5-1 mi_ext を統合
+if [[ -d "$FS/mi_ext" && "$MI_EXT_MODE" == "merge" ]]; then
+  info "mi_ext を product / system_ext / system に統合"
+  [[ -d "$FS/mi_ext/product" ]]    && rsync -aAXH "$FS/mi_ext/product/"    "$FS/product/"
+  [[ -d "$FS/mi_ext/system_ext" ]] && rsync -aAXH "$FS/mi_ext/system_ext/" "$FS/system_ext/"
+  [[ -d "$FS/mi_ext/system" ]]     && rsync -aAXH "$FS/mi_ext/system/"     "$FS/system/system/"
+  [[ -f "$FS/mi_ext/etc/build.prop" ]] && python3 tools/props.py "$FS/product/etc/build.prop" merge "$FS/mi_ext/etc/build.prop"
+  rm -rf "$FS/mi_ext"
+  PORT_PARTITIONS="${PORT_PARTITIONS//mi_ext/}"
+fi
+
+# 5-2 不要アプリ削除
+if [[ -f "$DEBLOAT_LIST" ]]; then
+  while read -r path; do
+    path="${path%%#*}"; path="$(echo "$path" | xargs)"
+    [[ -z "$path" ]] && continue
+    [[ "$path" != *..* ]] || { warn "debloat: .. を含むパスは無視: $path"; continue; }
+    if [[ -e "$FS/$path" ]]; then rm -rf "${FS:?}/$path"; info "削除: $path"; fi
+  done < "$DEBLOAT_LIST"
+fi
+
+# 5-3 build.prop
+PRODUCT_PROP="$FS/product/etc/build.prop"
+python3 tools/props.py "$PRODUCT_PROP" del ro.sf.lcd_density persist.miui.density_v2
+python3 tools/props.py "$PRODUCT_PROP" set "ro.sf.lcd_density=$TARGET_DENSITY" "persist.miui.density_v2=$TARGET_DENSITY"
+[[ -f "$EXTRA_PROPS_FILE" ]] && python3 tools/props.py "$PRODUCT_PROP" merge "$EXTRA_PROPS_FILE"
+if [[ "${DEBUG_ADB:-0}" == 1 ]]; then
+  warn "DEBUG_ADB=1: 認証なし ADB を有効化しています (普段使いでは 0 にして作り直してください)"
+  python3 tools/props.py "$PRODUCT_PROP" set ro.adb.secure=0 persist.sys.usb.config=mtp,adb ro.debuggable=1
+fi
+info "product/etc/build.prop を更新"
+
+# 5-4 device_features
+mapfile -t FEATURE_XMLS < <(find "$FS/product/etc/device_features" -maxdepth 1 -name '*.xml' 2>/dev/null)
+if [[ ${#FEATURE_XMLS[@]} -eq 0 ]]; then
+  warn "product/etc/device_features/*.xml が見つかりません"
+elif [[ -f "$FEATURES_RULES" ]]; then
+  for x in "${FEATURE_XMLS[@]}"; do
+    info "device_features: $(basename "$x")"
+    python3 tools/features.py "$x" "$FEATURES_RULES"
+  done
+fi
+
+# ------------------------------------------------------------
+# 6. EROFS イメージを作り直す
+# ------------------------------------------------------------
+log "6/7 イメージを作成"
+FC_ARGS=()
+if [[ $XATTR_OK -eq 0 ]]; then
+  cat "$FS/system/system/etc/selinux/plat_file_contexts" \
+      "$FS/system_ext/etc/selinux/system_ext_file_contexts" \
+      "$FS/product/etc/selinux/product_file_contexts" > "$WORK/file_contexts" 2>/dev/null || true
+  FC_ARGS=(--file-contexts="$WORK/file_contexts")
+fi
+for p in $PORT_PARTITIONS; do
+  [[ -d "$FS/$p" ]] || continue
+  mp="/$p"; [[ "$p" == system ]] && mp="/"
+  info "$p.img"
+  mkfs.erofs --quiet -z"$EROFS_COMPRESS" -T 1230768000 --mount-point="$mp" "${FC_ARGS[@]}" \
+    "$OUT/images/$p.img" "$FS/$p"
+done
+for p in $BASE_PARTITIONS; do
+  [[ -f "$WORK/base_img/$p.img" ]] && mv "$WORK/base_img/$p.img" "$OUT/images/$p.img"
+done
+
+# ------------------------------------------------------------
+# 7. 書き込みスクリプト
+# ------------------------------------------------------------
+log "7/7 書き込みスクリプトを作成"
+LOGICAL=""
+for p in $PORT_PARTITIONS $BASE_PARTITIONS; do
+  [[ -f "$OUT/images/$p.img" ]] && LOGICAL+="$p "
+done
+LOGICAL="${LOGICAL% }"
+
+# super の空き容量チェック (A スロットのグループ上限と比較)
+TOTAL=0
+for p in $LOGICAL; do TOTAL=$((TOTAL + $(stat -c %s "$OUT/images/$p.img"))); done
+GROUP="$(jq -r '.partitions[] | select(.name=="vendor_a" or .name=="vendor") | .group' "$SUPER_INFO" | head -1)"
+GROUP_MAX="$(jq -r --arg g "$GROUP" '.groups[] | select(.name==$g) | .maximum_size' "$SUPER_INFO")"
+info "論理パーティション合計: $((TOTAL / 1048576)) MiB / グループ $GROUP 上限: $((GROUP_MAX / 1048576)) MiB"
+GROUP_MAX="${GROUP_MAX:-0}"
+if [[ "$GROUP_MAX" -gt 0 && "$TOTAL" -gt "$GROUP_MAX" ]]; then
+  warn "super の容量を超えています。config/debloat.list でアプリを削って容量を減らしてください"
+fi
+
+sed -e "s|@LOGICAL@|$LOGICAL|" -e "s|@CODENAME@|$TARGET_CODENAME|" \
+    -e "s|@PORT_INFO@|$PORT_DEVICE $PORT_VERSION|" \
+    flash/flash_all.bat.in | sed 's/$/\r/' > "$OUT/flash_all.bat"
+cp flash/README_FLASH.txt "$OUT/" 2>/dev/null || true
+cat > "$OUT/build_info.txt" <<EOF
+target   : $TARGET_CODENAME ($TARGET_MODEL)
+port     : $PORT_DEVICE $PORT_VERSION (SDK $PORT_SDK)
+vendor   : sepolicy $VENDOR_SEPOLICY
+logical  : $LOGICAL
+built    : $(date -Iseconds)
+EOF
+chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$OUT"
+rm -rf "$WORK"
+
+log "完了: $OUT"
+cat <<EOF
+    Windows にコピーして書き込みます:
+      cp -r "$OUT" /mnt/c/Users/<ユーザー名>/Desktop/
+    その後、コピーしたフォルダの flash_all.bat を実行してください。
+EOF

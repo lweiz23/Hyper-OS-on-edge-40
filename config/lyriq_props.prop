@@ -1,0 +1,3 @@
+# product/etc/build.prop に追加/上書きするプロパティ (KEY=VALUE)
+# ro.sf.lcd_density は port.sh が TARGET_DENSITY から自動で設定します。
+# 動作確認しながら必要なものを足していきます。
