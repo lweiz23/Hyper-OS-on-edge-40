@@ -267,6 +267,13 @@ if [[ -d "$FS/mi_ext" && "$MI_EXT_MODE" == "merge" ]]; then
   PORT_PARTITIONS="${PORT_PARTITIONS//mi_ext/}"
 fi
 
+# 5-1b Google サービスを追加 (中国版 HyperOS など、GMS が無い ROM 用)
+if [[ -n "${GAPPS_ROM:-}" ]]; then
+  [[ -f "$GAPPS_ROM" ]] || die "GAPPS_ROM が見つかりません: $GAPPS_ROM"
+  info "Google サービスを追加 ($(basename "$GAPPS_ROM"), ${GAPPS_MODE:-minimal})"
+  bash tools/add_gapps.sh "$(realpath "$GAPPS_ROM")" "$FS" "$WORK" "${GAPPS_MODE:-minimal}" config/gapps_minimal.list
+fi
+
 # 5-2 不要アプリ削除
 if [[ -f "$DEBLOAT_LIST" ]]; then
   while read -r path; do

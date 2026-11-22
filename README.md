@@ -108,6 +108,22 @@ cp -r out/<日付> /mnt/c/Users/<ユーザー名>/Desktop/hyperos-lyriq
 2. Edge 40 を **電源 + 音量下** で bootloader に入れて USB 接続
 3. `flash_all.bat` を実行 (yes と入力すると書き込み開始。**データは全消去**)
 
+## 中国版 HyperOS に Google サービスを入れる
+
+中国版の ROM には Google Play ストアなどが入っていません。グローバル版の ROM を一緒に指定すると、
+Google 関連のアプリと権限設定を抜き出して追加します (`tools/add_gapps.sh`)。
+
+```bash
+sudo GAPPS_ROM=input/<グローバル版 ROM>.zip bash scripts/port.sh input/<純正ファーム>.zip input/<中国版 ROM>.zip
+# Gmail・マップなども全部入れる場合 (super の容量に注意)
+sudo GAPPS_ROM=input/<グローバル版 ROM>.zip GAPPS_MODE=full bash scripts/port.sh ...
+```
+
+- `minimal` (既定) で入るものは `config/gapps_minimal.list` で変更できます
+- アプリはパッケージ名で判定し、中国版に同じものがあれば置き換えます
+- Google のセットアップウィザードは HyperOS のセットアップとぶつかるので入れません
+- 移植端末は Google の端末認証 (Play Integrity) に通らないことがあり、一部のアプリが使えない場合があります
+
 ## 起動しないとき
 
 1. `DEBUG_ADB=1` で作り直して書き込み、ロゴ表示中に PC で:

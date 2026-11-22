@@ -1,0 +1,21 @@
+# GAPPS_MODE=minimal のとき、グローバル版 ROM から移植するアプリ (パッケージ名、1 行 1 つ)
+# com.google.android.overlay.* (Google 用の設定オーバーレイ) は自動で含まれます。
+# 足りないものはここに追加して作り直してください。
+
+com.google.android.gms                      # Google Play 開発者サービス
+com.google.android.gsf                      # Google Services Framework
+com.android.vending                         # Play ストア
+com.google.android.ext.services             # Android Services Library (Google 版)
+com.google.android.ext.shared               # Android Shared Library
+com.google.android.partnersetup             # Google Partner Setup
+com.google.android.onetimeinitializer       # Google One Time Init
+com.google.android.configupdater            # ConfigUpdater
+com.google.android.syncadapters.contacts    # 連絡先の同期
+com.google.android.syncadapters.calendar    # カレンダーの同期
+com.google.android.backuptransport          # Google バックアップ
+com.google.android.apps.restore             # データの復元
+com.google.android.gms.supervision          # ファミリーリンク等
+com.google.android.feedback                 # フィードバック
+com.google.android.gmsintegration           # GMS 連携
+com.google.android.webview                  # Android System WebView (Google 版)
+com.google.android.trichromelibrary         # WebView / Chrome の共有ライブラリ
