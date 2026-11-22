@@ -39,20 +39,9 @@ set /p "OK=Start flashing? ALL DATA WILL BE ERASED. Type yes to continue: "
 if /i not "!OK!"=="yes" goto :cancel
 
 echo.
-echo [1/4] Flashing boot images
-for %%p in (boot init_boot vendor_boot dtbo) do (
-  if exist "images\%%p.img" (
-    call "%FB%" flash %%p "images\%%p.img" || goto :fail
-  )
-)
-
-echo [2/4] Flashing vbmeta with verification disabled
-if exist "images\vbmeta.img" (
-  call "%FB%" --disable-verity --disable-verification flash vbmeta "images\vbmeta.img" || goto :fail
-)
-if exist "images\vbmeta_system.img" (
-  call "%FB%" --disable-verity --disable-verification flash vbmeta_system "images\vbmeta_system.img" || goto :fail
-)
+echo [1/4] Flashing boot images (same partitions as the stock flashfile.xml)
+echo [2/4] vbmeta is flashed with verification disabled
+@FIRMWARE_FLASH@
 
 echo [3/4] Rebooting to fastbootd and flashing logical partitions
 call "%FB%" reboot fastboot || goto :fail

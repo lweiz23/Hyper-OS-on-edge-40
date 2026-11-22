@@ -115,10 +115,34 @@ unpack_super "$WORK/base_super.img" "$WORK/base_img" $BASE_PARTITIONS
 SUPER_INFO="$WORK/base_img/super_info.json"
 rm -f "$WORK/base_super.img"
 
+# 純正の flashfile.xml に書かれた手順 (パーティション名) どおりに書き込む
+FIRMWARE_BAT="$WORK/firmware_flash.bat"
+: > "$FIRMWARE_BAT"
+STEPS=""
+if [[ -f "$FW/flashfile.xml" ]]; then
+  STEPS="$(python3 tools/flashfile.py "$FW/flashfile.xml")"
+else
+  warn "flashfile.xml がありません。パーティション名をイメージ名と同じとみなします"
+fi
 for img in $BASE_FIRMWARE_IMAGES; do
-  if [[ -f "$FW/$img.img" ]]; then cp "$FW/$img.img" "$OUT/images/"; info "$img.img をコピー"
-  else info "$img.img は純正ファームに無いのでスキップ"; fi
+  [[ -f "$FW/$img.img" ]] || { info "$img.img は純正ファームに無いのでスキップ"; continue; }
+  if [[ -n "$STEPS" ]]; then
+    PARTS="$(awk -v f="$img.img" '$2 == f {print $1}' <<<"$STEPS")"
+  else
+    PARTS="$img"
+  fi
+  [[ -n "$PARTS" ]] || { info "$img.img は純正の書き込み手順に含まれないのでスキップ"; continue; }
+  cp "$FW/$img.img" "$OUT/images/"
+  for part in $PARTS; do
+    if [[ "$img" == vbmeta* ]]; then
+      echo "call \"%FB%\" --disable-verity --disable-verification flash $part \"images\\$img.img\" || goto :fail" >> "$FIRMWARE_BAT"
+    else
+      echo "call \"%FB%\" flash $part \"images\\$img.img\" || goto :fail" >> "$FIRMWARE_BAT"
+    fi
+    info "$img.img -> $part"
+  done
 done
+grep -q vbmeta "$FIRMWARE_BAT" || warn "vbmeta の書き込み手順が見つかりません。AVB を無効化できず起動しない可能性があります"
 
 # 純正の端末か簡易確認
 if [[ -f "$WORK/base_img/vendor.img" ]]; then
@@ -307,7 +331,9 @@ fi
 
 sed -e "s|@LOGICAL@|$LOGICAL|" -e "s|@CODENAME@|$TARGET_CODENAME|" \
     -e "s|@PORT_INFO@|$PORT_DEVICE $PORT_VERSION|" \
-    flash/flash_all.bat.in | sed 's/$/\r/' > "$OUT/flash_all.bat"
+    flash/flash_all.bat.in \
+  | awk -v f="$FIRMWARE_BAT" '$0 == "@FIRMWARE_FLASH@" { while ((getline l < f) > 0) print l; next } { print }' \
+  | sed 's/$/\r/' > "$OUT/flash_all.bat"
 cp flash/README_FLASH.txt "$OUT/" 2>/dev/null || true
 cat > "$OUT/build_info.txt" <<EOF
 target   : $TARGET_CODENAME ($TARGET_MODEL)

@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import lpunpack  # noqa: E402
 import props  # noqa: E402
+import flashfile  # noqa: E402
 
 SECTOR = 512
 
@@ -158,6 +159,18 @@ class FeaturesTest(unittest.TestCase):
             self.assertEqual([i.text for i in root.find("integer-array[@name='fpsList']")],
                              ["144", "120", "90", "60"])
             self.assertIsNone(root.find("bool[@name='support_ir']"))
+
+
+class FlashfileTest(unittest.TestCase):
+    def test_flash_steps(self):
+        with tempfile.TemporaryDirectory() as d:
+            x = os.path.join(d, "flashfile.xml")
+            with open(x, "w") as f:
+                f.write('<flashing><steps><step operation="getvar" var="x"/>'
+                        '<step operation="flash" partition="boot" filename="boot.img"/>'
+                        '<step operation="erase" partition="userdata"/>'
+                        '<step operation="flash" partition="vbmeta" filename="vbmeta.img"/></steps></flashing>')
+            self.assertEqual(flashfile.flash_steps(x), [("boot", "boot.img"), ("vbmeta", "vbmeta.img")])
 
 
 if __name__ == "__main__":
