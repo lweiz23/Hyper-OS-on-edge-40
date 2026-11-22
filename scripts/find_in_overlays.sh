@@ -36,6 +36,12 @@ while IFS= read -r -d '' apk; do
     found=1
     echo "--- ${apk#"$T"/}"
     sed 's/^/    /' <<<"$hits"
+    # 有効化の条件 (requiredSystemPropertyName/Value など) を表示
+    if command -v aapt >/dev/null; then
+      echo "    [manifest の overlay 要素]"
+      aapt dump xmltree "$apk" AndroidManifest.xml 2>/dev/null \
+        | awk '/E: overlay/{f=1; print; next} f && /E: /{f=0} f' | sed 's/^/      /'
+    fi
   fi
 done < <(find "$T/product" -name '*.apk' -path '*overlay*' -print0)
 [[ $found -eq 1 ]] || echo "    見つかりませんでした"

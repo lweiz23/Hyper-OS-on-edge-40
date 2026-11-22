@@ -7,9 +7,10 @@
 <resources>
     <!--
       「最近使ったアプリ」とジェスチャーナビゲーションの担当アプリ。
-      本来ポート元の端末固有オーバーレイ (debloat.list で削除) が設定していた値。
+      本来は product/overlay/MiuiHomeLauncherResOverlay.apk が設定する値 (Xiaomi 17T の ROM で確認)。
+      ※ ホーム画面本体 (.launcher.Launcher) を指定するとホームが「最近使ったアプリ」扱いになり起動しなくなる。
       未設定だと HyperOS のホーム (com.miui.home) がジェスチャー入力を登録できずに落ち、
       ホームがセーフモードになる。
     -->
-    <string name="config_recentsComponentName" translatable="false">com.miui.home/com.miui.home.launcher.Launcher</string>
+    <string name="config_recentsComponentName" translatable="false">com.miui.home/com.miui.home.recents.RecentsActivity</string>
 </resources>
