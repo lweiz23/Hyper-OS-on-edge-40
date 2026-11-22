@@ -18,3 +18,11 @@ persist.vendor.sys.fp.fod.location.X_Y=449,2073
 persist.vendor.sys.fp.fod.size.width_height=182,182
 # 17T にある touch.ctl.version / tddi / expolevel などは Xiaomi のタッチ HAL や
 # 17T のセンサー固有の値なので設定しない
+
+# --- モバイル通信 -------------------------------------------
+# 初回起動時の「優先ネットワークの種類」(SIM スロットごと)。
+# 未設定だと Android の初期値 0 (3G 優先 = 2G/3G のみ) になり、
+# 3G が終了した au などでは電波をつかめない (モデムに AT+ERAT=2 が送られる)。
+# 本来は Motorola の product/system 側で設定されていた値で、差し替えで消えていた。
+# 33 = NR/LTE/TDSCDMA/CDMA/EVDO/GSM/WCDMA (5G を含む全方式)
+ro.telephony.default_network=33,33
