@@ -312,7 +312,9 @@ python3 tools/props.py "$PRODUCT_PROP" set "ro.sf.lcd_density=$TARGET_DENSITY" "
 [[ -f "$EXTRA_PROPS_FILE" ]] && python3 tools/props.py "$PRODUCT_PROP" merge "$EXTRA_PROPS_FILE"
 if [[ "${DEBUG_ADB:-0}" == 1 ]]; then
   warn "DEBUG_ADB=1: 認証なし ADB を有効化しています (普段使いでは 0 にして作り直してください)"
-  python3 tools/props.py "$PRODUCT_PROP" set ro.adb.secure=0 persist.sys.usb.config=mtp,adb ro.debuggable=1
+  # ro.debuggable=1 は入れない: 開発用の項目が増えて HyperOS の開発者向けオプションが落ちるため。
+  # ブートローダーがアンロック済みなら ro.adb.secure=0 だけで認証なしの adb になる。
+  python3 tools/props.py "$PRODUCT_PROP" set ro.adb.secure=0 persist.sys.usb.config=mtp,adb
   # データ消去後は USB デバッグが初期値 (オフ) に戻され、セットアップ中に adb が使えないため、
   # 起動のたびに adb を有効にする init スクリプトを入れる
   DBG_RC_DIR="$FS/system_ext/etc/init"
