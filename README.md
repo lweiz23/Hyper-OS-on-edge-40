@@ -139,6 +139,14 @@ sudo GAPPS_ROM=input/<グローバル版 ROM>.zip GAPPS_MODE=full bash scripts/p
      (config/lyriq_props.prop に設定済み) が無いと `MiuiHomeLauncherResOverlay` が無効になり、
      「最近使ったアプリ」の担当 (config_recentsComponentName) が未設定になる。
      `port.sh` の「条件付きオーバーレイの確認」で無効になるオーバーレイを確認できる
+   - **電波をつかめない (au など 3G 終了済みの回線)** → `ro.telephony.default_network=33,33`
+     (config/lyriq_props.prop に設定済み) が効くのはデータ消去後の初回起動のみ。データを残した場合は
+     `adb shell settings put global preferred_network_mode 33,33` と `preferred_network_mode1 33` を設定して再起動
+   - **SMS が受信できない** (`no such column: sub_id` のログ) → 以前の OS の SMS データベースが残っている。
+     `adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.android.providers.telephony`
+     で開いた画面から「データを消去」して再起動 (`pm clear` は HyperOS の制限で使えない)
+   - **開発者向けオプションが落ちる** → `ro.debuggable=1` が原因だったため DEBUG_ADB では設定しない
+   - OS の種類・バージョンを切り替えるときは書き込み時にデータ消去 (`yes`) を推奨
    - 自作の framework オーバーレイ (`BUILD_ANDROID_OVERLAY=1`) を入れたビルドは起動しなかったため既定で無効
 
 ## 既知の制限
